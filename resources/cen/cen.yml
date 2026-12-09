@@ -55,9 +55,6 @@ Parameters:
   OppositeChildInstanceId:
     Type: String
     Description: The ID of the network to attach.
-  DestinationRouteTableIds:
-    Type: String
-    Description: The ID of the network to attach.
   BandwidthLimit:
     Type: Number
     Description: 'The bandwidth configured for the interconnected regions communication.
@@ -82,29 +79,22 @@ Parameters:
       \ gateways deployed in the current region to network instances or gateways deployed\
       \ in other regions."
     Default: RegionIn
+    AllowedValues:
+    - RegionIn
+    - RegionOut
   MapResult:
     Type: String
     Description: "The route map behavior after all conditions are matched. Valid values:\
       \ \n Permit: allows the routes that are matched. \n Deny: rejects the routes\
       \ that are matched."
     Default: Permit
+Conditions:
+  IsRegionOut:
+    Fn::Equals:
+    - Ref: TransmitDirection
+    - RegionOut
 Resources:
   Vpc:
-    Type: ALIYUN::ECS::VPC
-    Properties:
-      VpcName:
-        Ref: VpcName
-      CidrBlock: 192.168.0.0/16
-  Vpc2:
-    Type: ALIYUN::ECS::VPC
-    Properties:
-      VpcName:
-        Fn::Join:
-        - ''
-        - - VpcName
-          - Ref: ALIYUN::StackId
-      CidrBlock: 192.168.0.0/16
-  VpcDestination:
     Type: ALIYUN::ECS::VPC
     Properties:
       VpcName:
@@ -249,14 +239,11 @@ Resources:
     Type: ALIYUN::CEN::CenRouteMap
     Properties:
       Description: Test123
-      SourceInstanceIdsReverseMatch: true
+      SourceInstanceIdsReverseMatch: false
       TransmitDirection:
         Ref: TransmitDirection
-      MatchCommunitySet:
-      - '65501:1'
       SourceRegionIds:
       - Ref: ALIYUN::Region
-      CommunityMatchMode: Include
       CenRegionId:
         Ref: ALIYUN::Region
       SourceRouteTableIds:
@@ -264,32 +251,42 @@ Resources:
         - Vpc
         - RouteTableId
       DestinationRouteTableIds:
-      - Ref: DestinationRouteTableIds
+        Fn::If:
+        - IsRegionOut
+        - - Fn::GetAtt:
+            - Vpc
+            - RouteTableId
+        - Ref: ALIYUN::NoValue
       SourceInstanceIds:
       - Ref: Vpc
-      - Ref: Vpc2
       DestinationInstanceIds:
-      - Ref: OppositeChildInstanceId
+        Fn::If:
+        - IsRegionOut
+        - - Ref: Vpc
+        - Ref: ALIYUN::NoValue
       Priority:
         Ref: Priority
       CenId:
         Ref: CenInstance
-      NextPriority: 20
-      DestinationInstanceIdsReverseMatch: false
+      DestinationInstanceIdsReverseMatch:
+        Fn::If:
+        - IsRegionOut
+        - false
+        - Ref: ALIYUN::NoValue
       MapResult:
         Ref: MapResult
       SourceChildInstanceTypes:
       - VPC
       DestinationChildInstanceTypes:
-      - VPC
+        Fn::If:
+        - IsRegionOut
+        - - VPC
+        - Ref: ALIYUN::NoValue
       DestinationCidrBlocks:
-      - 1.1.1.0/10
+      - 192.168.100.0/24
       CidrMatchMode: Include
       RouteTypes:
       - System
-      MatchAsns:
-      - 65501
-      AsPathMatchMode: Include
       CommunityOperateMode: Additive
       OperateCommunitySet:
       - '65501:1'
