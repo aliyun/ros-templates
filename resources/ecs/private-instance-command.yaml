@@ -1,0 +1,84 @@
+ROSTemplateFormatVersion: '2015-09-01'
+Parameters:
+  Name:
+    Type: String
+  ZoneId:
+    Type: String
+  InstanceType:
+    Type: String
+  ImageId:
+    Type: String
+  SystemDiskCategory:
+    Type: String
+  SystemDiskSize:
+    Type: Number
+Resources:
+  Vpc:
+    Type: ALIYUN::ECS::VPC
+    Properties:
+      CidrBlock: 10.73.0.0/16
+  VSwitch:
+    Type: ALIYUN::ECS::VSwitch
+    Properties:
+      VpcId: {Ref: Vpc}
+      ZoneId: {Ref: ZoneId}
+      CidrBlock: 10.73.1.0/24
+  SecurityGroup:
+    Type: ALIYUN::ECS::SecurityGroup
+    Properties:
+      VpcId: {Ref: Vpc}
+  Instance:
+    Type: ALIYUN::ECS::Instance
+    Properties:
+      InstanceName: {Ref: Name}
+      VSwitchId: {Ref: VSwitch}
+      SecurityGroupId: {Ref: SecurityGroup}
+      ZoneId: {Ref: ZoneId}
+      ImageId: {Ref: ImageId}
+      InstanceType: {Ref: InstanceType}
+      InstanceChargeType: PostPaid
+      SystemDiskCategory: {Ref: SystemDiskCategory}
+      SystemDiskSize: {Ref: SystemDiskSize}
+      InternetMaxBandwidthOut: 0
+  Role:
+    Type: ALIYUN::RAM::Role
+    Properties:
+      RoleName: {Ref: Name}
+      AssumeRolePolicyDocument:
+        Version: '1'
+        Statement:
+          - Effect: Allow
+            Action: sts:AssumeRole
+            Principal:
+              Service: [ecs.aliyuncs.com]
+  AttachRole:
+    Type: ALIYUN::ECS::RamRoleAttachment
+    Properties:
+      RamRoleName: {Ref: Role}
+      InstanceIds: [{Ref: Instance}]
+  RunCommand:
+    Type: ALIYUN::ECS::RunCommand
+    DependsOn: AttachRole
+    Properties:
+      InstanceIds: [{Ref: Instance}]
+      Type: RunShellScript
+      ContentEncoding: PlainText
+      CommandContent: |
+        set -eu
+        test -r /etc/os-release
+        printf '%s' fvt-cloud-assistant-ok
+      Timeout: 60
+      KeepCommand: false
+      Sync: true
+Outputs:
+  InvokeId:
+    Value: {'Fn::GetAtt': [RunCommand, InvokeId]}
+  AttachedRoleName:
+    Value: {'Fn::GetAtt': [AttachRole, RamRoleName]}
+  AttachedInstanceMatches:
+    Value:
+      'Fn::Jq':
+        - First
+        - '.[0][0] == .[1]'
+        - - 'Fn::GetAtt': [AttachRole, InstanceIds]
+          - Ref: Instance

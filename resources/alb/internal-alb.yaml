@@ -1,0 +1,111 @@
+ROSTemplateFormatVersion: '2015-09-01'
+Parameters:
+  Name:
+    Type: String
+Resources:
+  Vpc:
+    Type: ALIYUN::ECS::VPC
+    Properties:
+      CidrBlock: 10.71.0.0/16
+  VSwitchA:
+    Type: ALIYUN::ECS::VSwitch
+    Properties:
+      VpcId: {Ref: Vpc}
+      ZoneId: cn-hangzhou-i
+      CidrBlock: 10.71.1.0/24
+  VSwitchB:
+    Type: ALIYUN::ECS::VSwitch
+    Properties:
+      VpcId: {Ref: Vpc}
+      ZoneId: cn-hangzhou-j
+      CidrBlock: 10.71.2.0/24
+  SecurityGroup:
+    Type: ALIYUN::ECS::SecurityGroup
+    Properties:
+      VpcId: {Ref: Vpc}
+  BackendInterface:
+    Type: ALIYUN::ECS::NetworkInterface
+    Properties:
+      VSwitchId: {Ref: VSwitchA}
+      SecurityGroupId: {Ref: SecurityGroup}
+      PrimaryIpAddress: 10.71.1.20
+  LoadBalancer:
+    Type: ALIYUN::ALB::LoadBalancer
+    Properties:
+      LoadBalancerName: {Ref: Name}
+      LoadBalancerEdition: Standard
+      LoadBalancerBillingConfig: {PayType: PostPay}
+      AddressType: Intranet
+      VpcId: {Ref: Vpc}
+      ZoneMappings:
+        - ZoneId: cn-hangzhou-i
+          VSwitchId: {Ref: VSwitchA}
+        - ZoneId: cn-hangzhou-j
+          VSwitchId: {Ref: VSwitchB}
+  ServerGroup:
+    Type: ALIYUN::ALB::ServerGroup
+    Properties:
+      VpcId: {Ref: Vpc}
+      ServerGroupName: {Ref: Name}
+      ServerGroupType: Ip
+      Protocol: HTTP
+      HealthCheckConfig: {HealthCheckEnabled: false}
+      StickySessionConfig: {StickySessionEnabled: false}
+  Attachment:
+    Type: ALIYUN::ALB::BackendServerAttachment
+    Properties:
+      ServerGroupId: {'Fn::GetAtt': [ServerGroup, ServerGroupId]}
+      Servers:
+        - ServerType: Ip
+          ServerId: {'Fn::GetAtt': [BackendInterface, PrivateIpAddress]}
+          Port: 8080
+          Weight: 100
+  Listener:
+    Type: ALIYUN::ALB::Listener
+    Properties:
+      LoadBalancerId: {'Fn::GetAtt': [LoadBalancer, LoadBalancerId]}
+      ListenerPort: 80
+      ListenerProtocol: HTTP
+      DefaultActions:
+        - Type: ForwardGroup
+          ForwardGroupConfig:
+            ServerGroupTuples:
+              - ServerGroupId: {'Fn::GetAtt': [ServerGroup, ServerGroupId]}
+  Rule:
+    Type: ALIYUN::ALB::Rule
+    Properties:
+      ListenerId: {'Fn::GetAtt': [Listener, ListenerId]}
+      RuleName: fvt-health-path
+      Priority: 10
+      RuleConditions:
+        - Type: Path
+          PathConfig: {Values: [/healthz]}
+      RuleActions:
+        - Type: ForwardGroup
+          Order: 1
+          ForwardGroupConfig:
+            ServerGroupTuples:
+              - ServerGroupId: {'Fn::GetAtt': [ServerGroup, ServerGroupId]}
+Outputs:
+  LoadBalancerId:
+    Value: {'Fn::GetAtt': [LoadBalancer, LoadBalancerId]}
+  DnsName:
+    Value: {'Fn::GetAtt': [LoadBalancer, DNSName]}
+  ListenerId:
+    Value: {'Fn::GetAtt': [Listener, ListenerId]}
+  RuleId:
+    Value: {'Fn::GetAtt': [Rule, RuleId]}
+  RuleUsesListener:
+    Value:
+      'Fn::Jq':
+        - First
+        - '.[0] == .[1]'
+        - - 'Fn::GetAtt': [Rule, ListenerId]
+          - 'Fn::GetAtt': [Listener, ListenerId]
+  AttachmentUsesGroup:
+    Value:
+      'Fn::Jq':
+        - First
+        - '.[0] == .[1]'
+        - - 'Fn::GetAtt': [Attachment, ServerGroupId]
+          - 'Fn::GetAtt': [ServerGroup, ServerGroupId]

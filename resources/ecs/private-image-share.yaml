@@ -1,0 +1,59 @@
+ROSTemplateFormatVersion: '2015-09-01'
+Parameters:
+  Name:
+    Type: String
+  ZoneId:
+    Type: String
+  InstanceType:
+    Type: String
+  BaseImageId:
+    Type: String
+  SystemDiskCategory:
+    Type: String
+  SystemDiskSize:
+    Type: Number
+  RecipientAccountId:
+    Type: String
+    AllowedPattern: '^[0-9]{16}$'
+Resources:
+  Vpc:
+    Type: ALIYUN::ECS::VPC
+    Properties:
+      CidrBlock: 10.76.0.0/16
+  VSwitch:
+    Type: ALIYUN::ECS::VSwitch
+    Properties:
+      VpcId: {Ref: Vpc}
+      ZoneId: {Ref: ZoneId}
+      CidrBlock: 10.76.1.0/24
+  SecurityGroup:
+    Type: ALIYUN::ECS::SecurityGroup
+    Properties:
+      VpcId: {Ref: Vpc}
+  SourceInstance:
+    Type: ALIYUN::ECS::Instance
+    Properties:
+      InstanceName: {Ref: Name}
+      VSwitchId: {Ref: VSwitch}
+      SecurityGroupId: {Ref: SecurityGroup}
+      ZoneId: {Ref: ZoneId}
+      ImageId: {Ref: BaseImageId}
+      InstanceType: {Ref: InstanceType}
+      InstanceChargeType: PostPaid
+      SystemDiskCategory: {Ref: SystemDiskCategory}
+      SystemDiskSize: {Ref: SystemDiskSize}
+      InternetMaxBandwidthOut: 0
+  PrivateImage:
+    Type: ALIYUN::ECS::CustomImage
+    Properties:
+      ImageName: {Ref: Name}
+      InstanceId: {Ref: SourceInstance}
+  SharePermission:
+    Type: ALIYUN::ECS::ImageSharePermission
+    Properties:
+      ImageId: {'Fn::GetAtt': [PrivateImage, ImageId]}
+      Accounts: [{Ref: RecipientAccountId}]
+      KeepPermission: false
+Outputs:
+  SharedImageId:
+    Value: {'Fn::GetAtt': [SharePermission, ImageId]}

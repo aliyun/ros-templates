@@ -1,0 +1,87 @@
+ROSTemplateFormatVersion: '2015-09-01'
+Parameters:
+  Name:
+    Type: String
+  ZoneId:
+    Type: String
+Resources:
+  Vpc:
+    Type: ALIYUN::ECS::VPC
+    Properties:
+      CidrBlock: 10.75.0.0/16
+  VSwitch:
+    Type: ALIYUN::ECS::VSwitch
+    Properties:
+      VpcId: {Ref: Vpc}
+      ZoneId: {Ref: ZoneId}
+      CidrBlock: 10.75.1.0/24
+  SecurityGroup:
+    Type: ALIYUN::ECS::SecurityGroup
+    Properties:
+      VpcId: {Ref: Vpc}
+  OriginInterface:
+    Type: ALIYUN::ECS::NetworkInterface
+    Properties:
+      VSwitchId: {Ref: VSwitch}
+      SecurityGroupId: {Ref: SecurityGroup}
+  Accelerator:
+    Type: ALIYUN::GA::Accelerator
+    Properties:
+      AcceleratorName: {Ref: Name}
+      InstanceChargeType: PayAsYouGo
+      BandwidthBillingType: CDT
+  IpSets:
+    Type: ALIYUN::GA::IpSets
+    Properties:
+      AcceleratorId: {'Fn::GetAtt': [Accelerator, AcceleratorId]}
+      AccelerateRegion:
+        - AccelerateRegionId: {Ref: 'ALIYUN::Region'}
+          Bandwidth: 2
+          IpVersion: IPv4
+          IspType: BGP
+  Listener:
+    Type: ALIYUN::GA::Listener
+    DependsOn: IpSets
+    Properties:
+      Name: {Ref: Name}
+      AcceleratorId: {'Fn::GetAtt': [Accelerator, AcceleratorId]}
+      Protocol: http
+      PortRanges: [{FromPort: 8080, ToPort: 8080}]
+  EndpointGroup:
+    Type: ALIYUN::GA::EndpointGroup
+    Properties:
+      AcceleratorId: {'Fn::GetAtt': [Accelerator, AcceleratorId]}
+      ListenerId: {'Fn::GetAtt': [Listener, ListenerId]}
+      EndpointGroupRegion: {Ref: 'ALIYUN::Region'}
+      HealthCheckEnabled: false
+      EndpointConfigurations:
+        - Type: ENI
+          Endpoint: {'Fn::GetAtt': [OriginInterface, NetworkInterfaceId]}
+          Weight: 100
+  ForwardingRules:
+    Type: ALIYUN::GA::ForwardingRules
+    DependsOn: EndpointGroup
+    Properties:
+      AcceleratorId: {'Fn::GetAtt': [Accelerator, AcceleratorId]}
+      ListenerId: {'Fn::GetAtt': [Listener, ListenerId]}
+      ForwardingRules:
+        - ForwardingRuleName: fvt-health-path
+          Priority: 10
+          RuleConditions:
+            - RuleConditionType: Path
+              RuleConditionValue: '["/healthz"]'
+          RuleActions:
+            - Order: 1
+              RuleActionType: FixResponse
+              RuleActionValue: '{"code":"200","type":"text/plain","content":"fvt-ok"}'
+Outputs:
+  AcceleratorId:
+    Value: {'Fn::GetAtt': [Accelerator, AcceleratorId]}
+  ListenerId:
+    Value: {'Fn::GetAtt': [Listener, ListenerId]}
+  EndpointGroupId:
+    Value: {'Fn::GetAtt': [EndpointGroup, EndpointGroupId]}
+  IpSetId:
+    Value: {'Fn::Select': ['0', {'Fn::GetAtt': [IpSets, IpSetIds]}]}
+  ForwardingRuleId:
+    Value: {'Fn::Select': ['0', {'Fn::GetAtt': [ForwardingRules, ForwardingRuleIds]}]}
