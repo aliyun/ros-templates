@@ -1,0 +1,69 @@
+ROSTemplateFormatVersion: '2015-09-01'
+Parameters:
+  RuleName:
+    Type: String
+  ZoneId:
+    Type: String
+  InstanceType:
+    Type: String
+  ImageId:
+    Type: String
+  SystemDiskCategory:
+    Type: String
+  SystemDiskSize:
+    Type: Number
+  ContactGroupName:
+    Type: String
+    Description: 通过 CMS OpenAPI 创建且已核实邮箱激活的专用测试联系组。
+Resources:
+  Vpc:
+    Type: ALIYUN::ECS::VPC
+    Properties:
+      CidrBlock: 10.77.0.0/16
+  VSwitch:
+    Type: ALIYUN::ECS::VSwitch
+    Properties:
+      VpcId: {Ref: Vpc}
+      ZoneId: {Ref: ZoneId}
+      CidrBlock: 10.77.1.0/24
+  SecurityGroup:
+    Type: ALIYUN::ECS::SecurityGroup
+    Properties:
+      VpcId: {Ref: Vpc}
+  TestInstance:
+    Type: ALIYUN::ECS::Instance
+    Properties:
+      InstanceName: {Ref: RuleName}
+      ZoneId: {Ref: ZoneId}
+      InstanceType: {Ref: InstanceType}
+      ImageId: {Ref: ImageId}
+      VSwitchId: {Ref: VSwitch}
+      SecurityGroupId: {Ref: SecurityGroup}
+      InstanceChargeType: PostPaid
+      InternetMaxBandwidthOut: 0
+      SystemDiskCategory: {Ref: SystemDiskCategory}
+      SystemDiskSize: {Ref: SystemDiskSize}
+  MetricRule:
+    Type: ALIYUN::CMS::ResourceMetricRule
+    Properties:
+      RuleId: {Ref: RuleName}
+      RuleName: {Ref: RuleName}
+      Namespace: acs_ecs_dashboard
+      MetricName: CPUUtilization
+      Period: 60
+      ContactGroups: [{Ref: ContactGroupName}]
+      Resources:
+        - instanceId: {Ref: TestInstance}
+      Escalations:
+        Info:
+          Statistics: Average
+          ComparisonOperator: GreaterThanThreshold
+          Threshold: '100'
+          Times: 3
+Outputs:
+  RuleId:
+    Value: {'Fn::GetAtt': [MetricRule, RuleId]}
+  RuleName:
+    Value: {'Fn::GetAtt': [MetricRule, RuleName]}
+  InstanceId:
+    Value: {Ref: TestInstance}

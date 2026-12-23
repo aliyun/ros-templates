@@ -1,0 +1,73 @@
+ROSTemplateFormatVersion: '2015-09-01'
+Parameters:
+  Name:
+    Type: String
+Resources:
+  Vpc:
+    Type: ALIYUN::ECS::VPC
+    Properties:
+      CidrBlock: 10.72.0.0/16
+  VSwitchA:
+    Type: ALIYUN::ECS::VSwitch
+    Properties:
+      VpcId: {Ref: Vpc}
+      ZoneId: cn-hangzhou-i
+      CidrBlock: 10.72.1.0/24
+  VSwitchB:
+    Type: ALIYUN::ECS::VSwitch
+    Properties:
+      VpcId: {Ref: Vpc}
+      ZoneId: cn-hangzhou-j
+      CidrBlock: 10.72.2.0/24
+  SecurityGroup:
+    Type: ALIYUN::ECS::SecurityGroup
+    Properties:
+      VpcId: {Ref: Vpc}
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          PortRange: 8080/8080
+          SourceCidrIp: 10.72.0.0/16
+  LoadBalancer:
+    Type: ALIYUN::NLB::LoadBalancer
+    Properties:
+      LoadBalancerName: {Ref: Name}
+      AddressType: Intranet
+      VpcId: {Ref: Vpc}
+      ZoneMappings:
+        - ZoneId: cn-hangzhou-i
+          VSwitchId: {Ref: VSwitchA}
+        - ZoneId: cn-hangzhou-j
+          VSwitchId: {Ref: VSwitchB}
+  ServerGroup:
+    Type: ALIYUN::NLB::ServerGroup
+    Properties:
+      VpcId: {Ref: Vpc}
+      ServerGroupName: {Ref: Name}
+      Protocol: TCP
+      ServerGroupType: Instance
+  Attachment:
+    Type: ALIYUN::NLB::SecurityGroupAttachment
+    Properties:
+      LoadBalancerId: {'Fn::GetAtt': [LoadBalancer, LoadBalancerId]}
+      SecurityGroupIds: [{Ref: SecurityGroup}]
+  Listener:
+    Type: ALIYUN::NLB::Listener
+    DependsOn: Attachment
+    Properties:
+      LoadBalancerId: {'Fn::GetAtt': [LoadBalancer, LoadBalancerId]}
+      ListenerPort: 8080
+      ListenerProtocol: TCP
+      ServerGroupId: {'Fn::GetAtt': [ServerGroup, ServerGroupId]}
+Outputs:
+  LoadBalancerId:
+    Value: {'Fn::GetAtt': [LoadBalancer, LoadBalancerId]}
+  DnsName:
+    Value: {'Fn::GetAtt': [LoadBalancer, DNSName]}
+  AddressType:
+    Value: {'Fn::GetAtt': [LoadBalancer, AddressType]}
+  ServerGroupId:
+    Value: {'Fn::GetAtt': [ServerGroup, ServerGroupId]}
+  ListenerId:
+    Value: {'Fn::GetAtt': [Listener, ListenerId]}
+  ListenerPort:
+    Value: {'Fn::GetAtt': [Listener, ListenerPort]}

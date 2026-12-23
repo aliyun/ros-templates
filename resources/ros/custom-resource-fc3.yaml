@@ -1,0 +1,57 @@
+ROSTemplateFormatVersion: '2015-09-01'
+Parameters:
+  ProviderName:
+    Type: String
+Resources:
+  Provider:
+    Type: ALIYUN::FC3::Function
+    Properties:
+      FunctionName: {Ref: ProviderName}
+      Runtime: python3.10
+      Handler: index.handler
+      Timeout: 20
+      InternetAccess: true
+      Code:
+        SourceCode: |
+          import json
+          from email.utils import formatdate
+          from urllib.error import HTTPError, URLError
+          from urllib.request import Request, urlopen
+
+          def handler(event, context):
+              request = json.loads(event)
+              response = {key: request[key] for key in ('StackId', 'RequestId', 'LogicalResourceId')}
+              response['PhysicalResourceId'] = request.get('PhysicalResourceId') or request['RequestId']
+              response['Status'] = 'SUCCESS'
+              response['Data'] = {}
+              if request['RequestType'] != 'Delete':
+                  response['Data'] = {
+                      'Echo': request['ResourceProperties']['Marker'],
+                      'LifecycleEvent': request['RequestType'],
+                  }
+              callback = Request(
+                  request['ResponseURL'],
+                  data=json.dumps(response).encode('utf-8'),
+                  headers={'Content-Type': 'application/json', 'Accept': 'application/json',
+                           'Date': formatdate(usegmt=True)},
+                  method='POST',
+              )
+              try:
+                  with urlopen(callback, timeout=10):
+                      pass
+              except HTTPError as error:
+                  raise RuntimeError(f'ROS callback HTTP {error.code}') from None
+              except URLError:
+                  raise RuntimeError('ROS callback connection failed') from None
+  Custom:
+    Type: ALIYUN::ROS::CustomResource
+    Properties:
+      ServiceToken: {'Fn::GetAtt': [Provider, ARN]}
+      Timeout: 60
+      Parameters:
+        Marker: ros-fvt-custom-resource
+Outputs:
+  Echo:
+    Value: {'Fn::GetAtt': [Custom, Echo]}
+  LifecycleEvent:
+    Value: {'Fn::GetAtt': [Custom, LifecycleEvent]}

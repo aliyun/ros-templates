@@ -1,0 +1,76 @@
+ROSTemplateFormatVersion: '2015-09-01'
+Parameters:
+  Name:
+    Type: String
+  ZoneId:
+    Type: String
+Resources:
+  Vpc:
+    Type: ALIYUN::ECS::VPC
+    Properties:
+      CidrBlock: 10.74.0.0/16
+  VSwitch:
+    Type: ALIYUN::ECS::VSwitch
+    Properties:
+      VpcId: {Ref: Vpc}
+      ZoneId: {Ref: ZoneId}
+      CidrBlock: 10.74.1.0/24
+  Cluster:
+    Type: ALIYUN::CS::ManagedKubernetesCluster
+    Properties:
+      Name: {Ref: Name}
+      ClusterSpec: ack.pro.small
+      VpcId: {Ref: Vpc}
+      VSwitchIds: [{Ref: VSwitch}]
+      ServiceCidr: 172.23.0.0/16
+      ContainerCidr: 172.24.0.0/16
+      NumOfNodes: 0
+      EndpointPublicAccess: false
+      SnatEntry: false
+  Addons:
+    Type: ALIYUN::CS::ClusterAddons
+    Properties:
+      ClusterId: {'Fn::GetAtt': [Cluster, ClusterId]}
+      InstalledIgnore: true
+      Addons:
+        - Name: metrics-server
+  Application:
+    Type: ALIYUN::CS::ClusterApplication
+    DependsOn: Addons
+    Properties:
+      ClusterId: {'Fn::GetAtt': [Cluster, ClusterId]}
+      YamlContent: |
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: fvt-ros-config
+          namespace: default
+        data:
+          environment: fvt
+      WaitUntil:
+        - Kind: ConfigMap
+          ApiVersion: v1
+          Namespace: default
+          Name: fvt-ros-config
+          JsonPath: $.data.environment
+          FirstMatch: true
+          Operator: Equals
+          Value: fvt
+          Timeout: 60
+Outputs:
+  ClusterId:
+    Value: {'Fn::GetAtt': [Cluster, ClusterId]}
+  AddonUsesCluster:
+    Value:
+      'Fn::Jq':
+        - First
+        - '.[0] == .[1]'
+        - - 'Fn::GetAtt': [Addons, ClusterId]
+          - 'Fn::GetAtt': [Cluster, ClusterId]
+  ApplicationUsesCluster:
+    Value:
+      'Fn::Jq':
+        - First
+        - '.[0] == .[1]'
+        - - 'Fn::GetAtt': [Application, ClusterId]
+          - 'Fn::GetAtt': [Cluster, ClusterId]
